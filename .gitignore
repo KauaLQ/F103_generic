@@ -1,0 +1,30 @@
+# =====================
+# Build artifacts
+# =====================
+build/
+build/**
+
+*.o
+*.d
+*.lst
+*.map
+*.elf
+*.bin
+*.hex
+*.lss
+*.out
+*.a
+*.lib
+
+# =====================
+# VS Code
+# =====================
+.vscode/c_cpp_properties.json
+# (ou descomente se quiser ignorar tudo)
+# .vscode/
+
+# =====================
+# OS junk
+# =====================
+.DS_Store
+Thumbs.db
