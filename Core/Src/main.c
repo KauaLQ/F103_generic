@@ -1,4 +1,7 @@
 #include "main.h"
+#include "stdlib.h"
+#include "stdio.h"
+#include "string.h"
 
 ADC_HandleTypeDef hadc1;
 DMA_HandleTypeDef hdma_adc1;
@@ -12,8 +15,11 @@ static void MX_ADC1_Init(void);
 static void MX_DAC_Init(void);
 static void MX_USART1_UART_Init(void);
 
-#define NUM_ADC_CHANNELS 2 // Número de canais ADC a serem lidos (0 e 1)
+#define NUM_ADC_CHANNELS 2 // Número de canais ADC a serem lidos
 uint16_t adc_dma_buffer[NUM_ADC_CHANNELS]; // ADC_DMA
+
+// Funções auxiliares
+void DAC_Write(uint16_t value);
 
 int main(void)
 {
@@ -30,23 +36,48 @@ int main(void)
   // Inicia o ADC com DMA circular
   HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_dma_buffer, NUM_ADC_CHANNELS);
 
+  // HAL_GPIO_WritePin(RL_CHARGE_GPIO_Port, RL_CHARGE_Pin, 1);
+
   while (1)
   {
     // Teste de escrita GPIO
     HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_10);
-    HAL_Delay(500);
+    HAL_Delay(300);
     HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_11);
-    HAL_Delay(500);
+    HAL_Delay(300);
+
+    // Teste dos FET's
+    // HAL_GPIO_TogglePin(FET_CHAR_DIS_GPIO_Port, FET_CHAR_DIS_Pin);
+    // HAL_Delay(300);
+    // HAL_GPIO_TogglePin(FET_ON_GPIO_Port, FET_ON_Pin);
+    // HAL_Delay(300);
 
     // Teste de leitura ADC
-    uint16_t adc_value_ch0 = adc_dma_buffer[0]; // Valor do canal ADC 0
-    uint16_t adc_value_ch1 = adc_dma_buffer[1]; // Valor do canal ADC 1
+    uint16_t adc_value_ch0 = adc_dma_buffer[0];
+    uint16_t adc_value_ch1 = adc_dma_buffer[1];
+
+    uint16_t volt_adc0 = (adc_value_ch0 * 3300) / 4095; // Converte para mV
+    uint16_t volt_adc1 = (adc_value_ch1 * 3300) / 4095; // Converte para mV
 
     // Teste de transmissão UART
-    HAL_UART_Transmit(&huart1, (uint8_t*)"Hello, World!\r\n", sizeof("Hello, World!\r\n") - 1, HAL_MAX_DELAY);
+    char uart_buffer[100];
+    int uart_length = snprintf(uart_buffer, sizeof(uart_buffer), "ADC0: %u, ADC1: %u, V0: %u mV, V1: %u mV\r\n", adc_value_ch0, adc_value_ch1, volt_adc0, volt_adc1);
+    HAL_UART_Transmit(&huart1, (uint8_t *)uart_buffer, uart_length, HAL_MAX_DELAY);
+
+    // Teste de escrita DAC
+    DAC_Write(4095);
+    HAL_DAC_Start(&hdac, DAC_CHANNEL_2);
+    HAL_DAC_SetValue(&hdac, DAC_CHANNEL_2, DAC_ALIGN_12B_R, 200);
   }
 }
 
+void DAC_Write(uint16_t value)
+{
+    if (value > 4095) value = 4095;  // Limita a 12 bits
+
+    HAL_DAC_Start(&hdac, DAC_CHANNEL_1);
+    HAL_DAC_SetValue(&hdac, DAC_CHANNEL_1, DAC_ALIGN_12B_R, value);
+}
 /**
   * @brief System Clock Configuration
   * @retval None
@@ -114,12 +145,12 @@ static void MX_ADC1_Init(void)
   /** Common config
   */
   hadc1.Instance = ADC1;
-  hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
-  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.ScanConvMode = ADC_SCAN_ENABLE;
+  hadc1.Init.ContinuousConvMode = ENABLE;
   hadc1.Init.DiscontinuousConvMode = DISABLE;
   hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.NbrOfConversion = 2;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
   {
     Error_Handler();
@@ -127,9 +158,18 @@ static void MX_ADC1_Init(void)
 
   /** Configure Regular Channel
   */
-  sConfig.Channel = ADC_CHANNEL_0;
+  sConfig.Channel = ADC_CHANNEL_6;
   sConfig.Rank = ADC_REGULAR_RANK_1;
-  sConfig.SamplingTime = ADC_SAMPLETIME_1CYCLE_5;
+  sConfig.SamplingTime = ADC_SAMPLETIME_55CYCLES_5;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure Regular Channel
+  */
+  sConfig.Channel = ADC_CHANNEL_7;
+  sConfig.Rank = ADC_REGULAR_RANK_2;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
     Error_Handler();
@@ -171,6 +211,13 @@ static void MX_DAC_Init(void)
   sConfig.DAC_Trigger = DAC_TRIGGER_NONE;
   sConfig.DAC_OutputBuffer = DAC_OUTPUTBUFFER_ENABLE;
   if (HAL_DAC_ConfigChannel(&hdac, &sConfig, DAC_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** DAC channel OUT2 config
+  */
+  if (HAL_DAC_ConfigChannel(&hdac, &sConfig, DAC_CHANNEL_2) != HAL_OK)
   {
     Error_Handler();
   }
@@ -242,15 +289,26 @@ static void MX_GPIO_Init(void)
   /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOD_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10|GPIO_PIN_11, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, RL_CHARGE_Pin|RL_DISCHARGE_Pin|FET_ON_Pin|FET_CHAR_DIS_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : PB10 PB11 */
-  GPIO_InitStruct.Pin = GPIO_PIN_10|GPIO_PIN_11;
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, COM_LED_Pin|C_LED_Pin|D_LED_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pins : RL_CHARGE_Pin RL_DISCHARGE_Pin FET_ON_Pin FET_CHAR_DIS_Pin */
+  GPIO_InitStruct.Pin = RL_CHARGE_Pin|RL_DISCHARGE_Pin|FET_ON_Pin|FET_CHAR_DIS_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : COM_LED_Pin C_LED_Pin D_LED_Pin */
+  GPIO_InitStruct.Pin = COM_LED_Pin|C_LED_Pin|D_LED_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
